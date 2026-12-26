@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServiceClient } from "@/lib/supabase/server";
 import { currentOwner, ownerEmails } from "@/lib/owner";
 import { currentUser } from "@/lib/supabase/session";
-import { issueSeats } from "@/lib/seats";
+import { issueSeats, listSeats, type SeatRow } from "@/lib/seats";
 import { seller } from "@/content/legal";
 import { addNotice } from "@/lib/notice.server";
 
@@ -140,6 +140,8 @@ export async function GET() {
     amount: number;
     seatsIssued: number;
     seatsUsed: number;
+    /** 受講コードの文字そのもの（入金済みの会社の注文だけ）。本部がコピーして配れるように（docs/124） */
+    codes: SeatRow[];
   };
 
   const byGroup = new Map<string, Group>();
@@ -174,6 +176,7 @@ export async function GET() {
         amount: it.amount,
         seatsIssued: it.seatsIssued,
         seatsUsed: it.seatsUsed,
+        codes: [],
       });
       continue;
     }
@@ -191,6 +194,22 @@ export async function GET() {
     if (!at) cur.invoiced_at = cur.invoiced_at;
   }
 
+  /* ── 受講コードの文字（docs/124。げんきさん 2026-12-26「コードを本部からコピーして配れるようにしたい」）──
+     お客様の従業員が「ひとりで受ける」で各自に登録していると、会社の名簿に居ないので
+     担当者の「配る」が使えない。1人に1つずつコードを渡すしかないのに、本部の画面には
+     枚数しか出ていなかった。入金済みの会社の注文（個人の注文は席が本人に固定）だけ、
+     文字そのものを返す。数だけ見せても配れない */
+  const paidRows = (orders ?? []).filter((o) => o.status === "paid" && !o.user_id && (o.kind ?? "seat") === "seat");
+  const seatRows = await listSeats(
+    supabase,
+    paidRows.map((o) => ({ id: o.id as string, status: o.status as string, course_id: (o.course_id as string) ?? "" })),
+  );
+  const groupOfOrder = new Map((orders ?? []).map((o) => [o.id as string, ((o.group_id as string) ?? (o.id as string))]));
+  for (const s of seatRows) {
+    const g = byGroup.get(groupOfOrder.get(s.orderId) ?? "");
+    if (g) g.codes.push(s);
+  }
+
   return NextResponse.json({
     ok: true,
     owner,
@@ -204,6 +223,8 @@ export async function GET() {
 type Body =
   | { action: "paid"; orderId: string }
   | { action: "cancel"; orderId: string }
+  /** 受講コードを1枚追加で出す（docs/124）。入金済みの会社の注文だけ。請求は変えない（本部の判断で足す1枚） */
+  | { action: "add_seat"; orderId: string }
   ;
 
 export async function POST(req: NextRequest) {
@@ -231,6 +252,34 @@ export async function POST(req: NextRequest) {
   if (orderErr) return NextResponse.json({ ok: false, reason: `注文を読めませんでした（${orderErr.message}）` }, { status: 500 });
   if (!order) {
     return NextResponse.json({ ok: false, reason: "その注文がありません。" }, { status: 404 });
+  }
+
+  /* ── 受講コードを1枚追加で出す（docs/124）──
+     従業員が各自で登録していて「配る」が使えない会社に、本部がその場で1枚渡すため。
+     入金済みの会社の注文にだけ足す。入金待ちに足すと払わずに受講できる。
+     個人の注文（user_id）は席が本人に固定なので足さない。請求書の額と枚数は変えない
+     （本部の判断で足す1枚。何枚足したかは seatsIssued と seats の差で分かる） */
+  if (b.action === "add_seat") {
+    if (order.user_id) {
+      return NextResponse.json({ ok: false, reason: "個人の注文には受講コードを足せません。" }, { status: 409 });
+    }
+    if ((order.kind ?? "seat") !== "seat") {
+      return NextResponse.json({ ok: false, reason: "実務トレーニングの注文には受講コードがありません。" }, { status: 409 });
+    }
+    if (order.status !== "paid") {
+      return NextResponse.json({ ok: false, reason: "入金済みの注文にだけ足せます。先に入金を確認してください。" }, { status: 409 });
+    }
+    const made = await issueSeats(supabase, id, 1);
+    if (made !== 1) {
+      return NextResponse.json({ ok: false, reason: "受講コードを作れませんでした。もう一度お試しください。" }, { status: 500 });
+    }
+    const [row] = await listSeats(supabase, [{ id, status: "paid", course_id: (order.course_id as string) ?? "" }]);
+    const fresh = (await listSeats(supabase, [{ id, status: "paid", course_id: (order.course_id as string) ?? "" }]))
+      .filter((s) => !s.usedAt)
+      .sort((a, b) => `${b.expiresAt ?? ""}`.localeCompare(`${a.expiresAt ?? ""}`))[0] ?? row;
+    /* 担当者にも知らせる（配るのはその担当者。本部が代わりに渡すこともある） */
+    await addNotice(order.ordered_by as string, "seat", { courseId: (order.course_id as string) ?? null });
+    return NextResponse.json({ ok: true, code: fresh?.code ?? "" });
   }
 
   if (b.action === "cancel") {

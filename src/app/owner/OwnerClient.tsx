@@ -15,6 +15,8 @@ import { CatalogClient } from "./CatalogClient";
 import { CouponClient } from "./CouponClient";
 import { LineClient } from "./LineClient";
 import { MembersClient } from "./MembersClient";
+import { CopyBtn } from "@/components/ui/CopyBtn";
+import { showSeatCode } from "@/training/joinCode";
 
 /* 本部の画面。二つある。
 
@@ -54,6 +56,8 @@ type Order = {
   created_at: string;
   seatsIssued: number;
   seatsUsed: number;
+  /** 受講コードの文字（入金済みの会社の注文だけ。docs/124）。本部がコピーして配る */
+  codes?: { code: string; orderId: string; courseId: string; usedBy: string | null; usedAt: string | null; expiresAt: string | null }[];
 };
 
 /** 明細に出す講座の短い名前。引けなければ広い言い方にする
@@ -151,6 +155,36 @@ export function OwnerClient({ membership = false }: { membership?: boolean }) {
             finally { setBusy(null); }
           },
         });
+
+  /* 受講コードを1枚追加で出す（docs/124）。入金済みの会社の注文だけ。請求は変えない */
+  const askAddSeat = (o: Order) =>
+    setAsk({
+      title: "受講コードを1枚追加で出しますか",
+      body: (
+        <>
+          <div className="text-txt">{o.company}　いま {o.seatsIssued}枚（買った枚数 {o.seats}）</div>
+          <div className="mt-2">請求書の額と枚数は変わりません。本部の判断で足す1枚です。出したコードはこの画面からコピーして渡せます。</div>
+        </>
+      ),
+      yes: "1枚出す",
+      done: "受講コードを出しました",
+      run: async (): Promise<RunResult> => {
+        setBusy(o.id);
+        try {
+          const res = await fetch("/api/owner/orders", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ action: "add_seat", orderId: o.id }),
+          });
+          const j = await res.json().catch(() => ({}));
+          if (!res.ok || !j.ok) { setNote(j.reason ?? "出せませんでした。"); return false; }
+          await load();
+          return { done: "受講コードを出しました", doneBody: `${showSeatCode(j.code ?? "")} を足しました。下の一覧からコピーして渡してください。` };
+        } finally {
+          setBusy(null);
+        }
+      },
+    });
 
   if (ng) {
     return (
