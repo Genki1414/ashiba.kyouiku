@@ -85,6 +85,53 @@ await page.waitForTimeout(300);
 check((await page.getByTestId("owner-code").count()) === 4, "読み直して4枚になる");
 await page.screenshot({ path: `${SC}/owner-codes-02.png` });
 
+/* ── コード発行（無償。docs/125）── 事業者・講座・枚数を選んで出す。送る中身と、出たコードの出方 */
+let freeSent = null;
+const freeState = {
+  companies: [{ id: "co1", name: "試験建設" }, { id: "co9", name: "東北三上機材株式会社" }],
+  courses: [{ id: "ashiba", short: "足場", name: "足場の組立て等の業務に係る特別教育" }, { id: "shokucho", short: "職長", name: "職長・安全衛生責任者教育" }],
+  issued: [],
+};
+await page.route("**/api/owner/free-codes", (route) => {
+  if (route.request().method() === "POST") {
+    freeSent = JSON.parse(route.request().postData() ?? "{}");
+    freeState.issued.unshift({ id: "f1", companyId: "co1", company: "試験建設", courseId: "shokucho", course: "職長", seats: 2, note: "お詫び", at: "2026-12-26T01:00:00Z",
+      codes: [{ code: "AAAA2222BBBB", usedBy: null, usedAt: null, expiresAt: null }, { code: "CCCC3333DDDD", usedBy: null, usedAt: null, expiresAt: null }] });
+    return route.fulfill(json({ ok: true, orderId: "f1", company: "試験建設", course: "職長", seats: 2, codes: ["AAAA2222BBBB", "CCCC3333DDDD"] }));
+  }
+  return route.fulfill(json({ ok: true, ...freeState }));
+});
+const tabs = page.getByTestId("owner-tab");
+const tn = await tabs.count();
+let hit = false;
+for (let i = 0; i < tn; i++) if ((await tabs.nth(i).innerText()).includes("コード発行")) { await tabs.nth(i).click(); hit = true; break; }
+check(hit, "本部に「コード発行」の札がある");
+await page.getByTestId("free-go").waitFor({ timeout: 8000 });
+check(await page.getByTestId("free-go").isDisabled(), "事業者と講座を選ぶまで押せない");
+await page.getByTestId("free-company").selectOption("co1");
+await page.getByTestId("free-course").selectOption("shokucho");
+await page.getByTestId("free-seats").fill("2");
+await page.getByTestId("free-note").fill("お詫び");
+check(!(await page.getByTestId("free-go").isDisabled()), "選べば押せる");
+await page.getByTestId("free-go").click();
+await page.getByTestId("ask-done-yes").waitFor({ timeout: 4000 });
+const fask = await page.getByTestId("ask-done").innerText();
+check(/試験建設/.test(fask) && /職長/.test(fask) && /2枚/.test(fask) && /名簿に入ります/.test(fask), `札に会社・講座・枚数・名簿に入ること（${fask.replace(/\s+/g, " ")}）`);
+await page.getByTestId("ask-done-yes").click();
+await page.getByTestId("ask-done-close").waitFor({ timeout: 8000 });
+await page.getByTestId("ask-done-close").click();
+check(freeSent?.companyId === "co1" && freeSent?.courseId === "shokucho" && freeSent?.seats === 2 && freeSent?.note === "お詫び", `送った中身（${JSON.stringify(freeSent)}）`);
+await page.getByTestId("free-fresh").waitFor({ timeout: 8000 });
+const fresh = await page.getByTestId("free-fresh").innerText();
+check(/AAAA-2222-BBBB/.test(fresh) && /CCCC-3333-DDDD/.test(fresh), "出したコードが上に並ぶ");
+await page.getByTestId("free-copy-all").click();
+await page.waitForTimeout(200);
+const fclip = await page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
+check(fclip === "AAAA-2222-BBBB\nCCCC-3333-DDDD", `まとめてコピー（${JSON.stringify(fclip)}）`);
+check((await page.getByTestId("free-issued-row").count()) === 1, "これまでに出した一覧に載る");
+await page.screenshot({ path: `${SC}/owner-codes-03-free.png` });
+console.log("OK: コード発行（無償）");
+
 await browser.close();
 if (ng) { console.error(`NG ${ng}件`); process.exit(1); }
 console.log("ALL OK: 本部の受講コード");

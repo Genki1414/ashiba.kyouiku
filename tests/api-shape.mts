@@ -2228,5 +2228,26 @@ console.log("── 下の行き先と、お知らせの出し方 ──");
   check(/action: "add_seat"/.test(oc) && /請求書の額と枚数は変わりません/.test(oc), "追加は確かめる札を通し、請求が変わらないと書く");
 }
 
+/* ── 本部の「コード発行」：無償の受講コード（docs/125。げんきさん 2026-12-26）──
+   0円の注文として残し、その場で入金済みにして出す。請求書は出ない。
+   使った人はその事業者の名簿に入るので、事業者を選ばせる */
+{
+  const fc = strip(read("src/app/api/owner/free-codes/route.ts"));
+  check(/currentOwner\(\)/.test(fc), "出せるのは運営だけ");
+  check(/unit_price: 0,/.test(fc) && /amount: 0,/.test(fc) && /status: "paid",/.test(fc) && /paid_at: now\.toISOString\(\)/.test(fc), "0円の注文を入金済みで立てる（paid には paid_at が要る）");
+  check(/FREE_MARK = "【無償】"/.test(fc) && /note: `\$\{FREE_MARK\}本部発行/.test(fc), "無償の印を注文に残す");
+  check(/seats < 1 \|\| seats > 50/.test(fc), "枚数は 1〜50");
+  check(/if \(!companyId\) return/.test(fc) && /from\("companies"\)\.select\("id, name"\)\.eq\("id", companyId\)/.test(fc), "事業者を選ばせ、実在を確かめる");
+  check(/issueSeats\(supabase, orderId, seats\)/.test(fc) && /listSeats\(/.test(fc), "枚数ぶん出して、文字を返す");
+  check(/addNotices\(await companyAdmins\(supabase, companyId\), "seat"/.test(fc), "その会社の担当者にも知らせる");
+  const fcc = strip(read("src/app/owner/FreeCodesClient.tsx"));
+  check(/<AskDone /.test(fcc) && /testid="free-go"/.test(fcc), "出す前に確かめる札");
+  check(/選んだ事業者の名簿に入ります/.test(fcc), "使った人が名簿に入ることを書く");
+  check(/showSeatCode\(c\)/.test(fcc) && /<CopyBtn /.test(fcc), "出たコードはその場でコピーできる");
+  const oc = strip(read("src/app/owner/OwnerClient.tsx"));
+  check(/\["free", "コード発行"\]/.test(oc) && /<FreeCodesClient onNote=\{setNote\} \/>/.test(oc), "本部に「コード発行」の札");
+  check(/o\.amount === 0 && o\.status === "paid"/.test(oc) && /owner-free-paid/.test(oc), "無償の注文には請求書の札を出さない");
+}
+
 console.log(`\n通り ${ok} ／ だめ ${ng}`);
 process.exit(ng ? 1 : 0);

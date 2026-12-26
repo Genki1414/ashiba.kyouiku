@@ -139,6 +139,8 @@ console.log("\n── 返事のたびに残す ──");
     { p: "src/app/api/owner/members/route.ts", k: "member_due", why: "会費の支払いを催促した" },
     /* 協力会社のぶんを代理店のチケットで買った → その会社の担当者へ */
     { p: "src/app/api/order/route.ts", k: "seat", why: "協力会社の受講コードを代理店のチケットで立てた" },
+    /* 本部が無償で受講コードを出した（docs/125）→ その会社の担当者へ */
+    { p: "src/app/api/owner/free-codes/route.ts", k: "seat", why: "本部が無償で受講コードを出した" },
   ];
   for (const w of want) {
     const c = code(w.p);

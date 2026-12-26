@@ -17,6 +17,7 @@ import { LineClient } from "./LineClient";
 import { MembersClient } from "./MembersClient";
 import { CopyBtn } from "@/components/ui/CopyBtn";
 import { showSeatCode } from "@/training/joinCode";
+import { FreeCodesClient } from "./FreeCodesClient";
 
 /* 本部の画面。二つある。
 
@@ -79,7 +80,7 @@ export function OwnerClient({ membership = false }: { membership?: boolean }) {
   const [hint, setHint] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [tab, setTab] = useState<"orders" | "issue" | "ledger" | "train" | "keep" | "catalog" | "coupon" | "line" | "members">("orders");
+  const [tab, setTab] = useState<"orders" | "free" | "issue" | "ledger" | "train" | "keep" | "catalog" | "coupon" | "line" | "members">("orders");
   /* 請求書に載せる登録番号。書くときに毎回どこかから探すことになるので、
      入金待ちの並びのすぐ上に出しておく */
   const [invoiceNo, setInvoiceNo] = useState("");
@@ -221,6 +222,8 @@ export function OwnerClient({ membership = false }: { membership?: boolean }) {
       <div className="mt-3 flex flex-wrap gap-2" data-testid="owner-tabs">
         {([
           ["orders", "申込みと入金"],
+          /* 無償の受講コードを出す（docs/125） */
+          ["free", "コード発行"],
           ["issue", "発行申請"],
           ["ledger", "事業者と記録"],
           ["train", "実務トレーニング"],
@@ -254,6 +257,7 @@ export function OwnerClient({ membership = false }: { membership?: boolean }) {
       {tab === "coupon" && <CouponClient onNote={setNote} />}
       {tab === "line" && <LineClient onNote={setNote} />}
       {tab === "members" && membership && <MembersClient onNote={setNote} />}
+      {tab === "free" && <FreeCodesClient onNote={setNote} />}
 
       {tab === "orders" && (
       <>
@@ -291,6 +295,12 @@ export function OwnerClient({ membership = false }: { membership?: boolean }) {
                 {o.solo && (
                   <span className="ml-1.5 rounded border border-cyan px-1 py-0.5 text-[10px] text-cyan">
                     個人
+                  </span>
+                )}
+                {/* 本部が無償で出した注文（docs/125）。0円で請求書は無い */}
+                {o.amount === 0 && o.status === "paid" && (
+                  <span className="ml-1.5 rounded border border-grn px-1 py-0.5 text-[10px] text-grn" data-testid="owner-free-badge">
+                    無償
                   </span>
                 )}
               </div>
@@ -359,6 +369,11 @@ export function OwnerClient({ membership = false }: { membership?: boolean }) {
               /* チケット払いは請求書が無い（会費で先に払っている） */
               <div className="mt-2 text-[11.5px] text-dim2" data-testid="owner-ticket-paid">
                 法人会員のチケットで支払い済み。請求書はありません。
+              </div>
+            ) : o.amount === 0 && o.status === "paid" ? (
+              /* 無償（本部発行）。0円の請求書を開かせない */
+              <div className="mt-2 text-[11.5px] text-dim2" data-testid="owner-free-paid">
+                本部が無償で出した受講コードです。請求書はありません。
               </div>
             ) : (
             <Link
