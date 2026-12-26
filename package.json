@@ -108,6 +108,7 @@
     "test:coupon": "tsx tests/coupon.ts",
     "test:members": "tsx tests/members.ts",
     "test:e2e:members": "node tests/e2e-members.mjs",
+    "test:e2e:ownercodes": "node tests/e2e-owner-codes.mjs",
     "test:line": "tsx tests/line.ts",
     "line:menu": "tsx scripts/line-richmenu.ts",
     "test:coname": "tsx tests/company-name.ts",

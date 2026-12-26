@@ -2208,5 +2208,25 @@ console.log("── 下の行き先と、お知らせの出し方 ──");
   check(/名簿も参加コードもありません/.test(lc), "個人の欄に参加コードを出さない");
 }
 
+/* ── 本部から受講コードをコピーして配る（docs/124。げんきさん 2026-12-26）──
+   従業員が各自で登録していると「配る」が使えない。本部が文字を見て渡せること。
+   足せるのは入金済みの会社の注文だけ（払わずに受講できる穴を開けない） */
+{
+  const oo = strip(read("src/app/api/owner/orders/route.ts"));
+  check(/listSeats\(/.test(oo) && /codes: SeatRow\[\]/.test(oo), "本部の一覧に受講コードの文字を入れる");
+  check(/o\.status === "paid" && !o\.user_id && \(o\.kind \?\? "seat"\) === "seat"/.test(oo), "文字を返すのは入金済みの会社の受講コードの注文だけ");
+  check(/b\.action === "add_seat"/.test(oo), "1枚追加で出す口がある");
+  const add = oo.slice(oo.indexOf('b.action === "add_seat"'), oo.indexOf('b.action === "cancel"'));
+  check(/order\.user_id\)/.test(add) && /order\.status !== "paid"/.test(add) && /!== "seat"/.test(add), "追加は入金済み・会社・受講コードの注文だけ（個人・入金待ち・実務トレーニングは断る）");
+  check(/issueSeats\(supabase, id, 1\)/.test(add), "足すのは1枚ずつ");
+  check(!/\.update\(\{ seats/.test(add) && !/amount/.test(add), "請求の枚数と額は変えない");
+  const oc = strip(read("src/app/owner/OwnerClient.tsx"));
+  check(/data-testid="owner-codes"/.test(oc) && /o\.status === "paid" && !o\.solo && o\.kind !== "training"/.test(oc), "札は入金済みの会社の注文にだけ出す");
+  check(/<CopyBtn /.test(oc) && /showSeatCode\(c\.code\)/.test(oc), "コードは4桁区切りで、押して写せる");
+  check(/free\.map\(\(c\) => showSeatCode\(c\.code\)\)\.join\("\\n"\)/.test(oc), "まとめてコピーは未使用だけ");
+  check(/c\.usedBy \?\? "受講者"/.test(oc), "使用済みは誰が使ったかを出す");
+  check(/action: "add_seat"/.test(oc) && /請求書の額と枚数は変わりません/.test(oc), "追加は確かめる札を通し、請求が変わらないと書く");
+}
+
 console.log(`\n通り ${ok} ／ だめ ${ng}`);
 process.exit(ng ? 1 : 0);

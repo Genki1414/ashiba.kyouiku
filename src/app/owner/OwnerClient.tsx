@@ -374,6 +374,67 @@ export function OwnerClient({ membership = false }: { membership?: boolean }) {
             </Link>
             )}
 
+            {/* ── 受講コードの文字（docs/124）──
+                お客様の従業員が各自で登録していると担当者の「配る」が使えず、
+                1人に1つコードを渡すしかない。本部がここからコピーして LINE で送れる。
+                使用済みは線を引いて、誰が使ったかを出す（「使われている」の問い合わせに答えられる） */}
+            {o.status === "paid" && !o.solo && o.kind !== "training" && (() => {
+              const codes = o.codes ?? [];
+              const free = codes.filter((c) => !c.usedAt);
+              const used = codes.filter((c) => c.usedAt);
+              return (
+                <details className="group mt-2 rounded-lg border border-line bg-bg" data-testid="owner-codes">
+                  <summary className="flex cursor-pointer list-none items-baseline gap-2 px-3 py-2 text-[12px] font-black" data-testid="owner-codes-open">
+                    <span className="inline-block text-[10px] text-yel transition-transform group-open:rotate-90" aria-hidden>▶</span>
+                    受講コード
+                    <span className="ml-auto text-[11px] font-normal">
+                      <span className="font-black text-yel">未使用 {free.length}</span>
+                      <span className="text-dim2">　／　使用済み {used.length}</span>
+                    </span>
+                  </summary>
+                  <div className="px-3 pb-3">
+                    <p className="text-[11px] leading-relaxed text-dim2">
+                      1人に1つ。未使用をコピーして渡してください。同じコードを2人に送らない。
+                    </p>
+                    {free.length > 1 && (
+                      <div className="mt-2">
+                        <CopyBtn text={free.map((c) => showSeatCode(c.code)).join("\n")} label={`未使用 ${free.length}枚をまとめてコピー`} testId="owner-codes-copy-all" />
+                      </div>
+                    )}
+                    <div className="mt-2 grid gap-1.5">
+                      {codes.map((c) => (
+                        <div
+                          key={c.code}
+                          className={`flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-2 ${c.usedAt ? "border-line bg-panel" : "border-yel bg-[#1A1F14]"}`}
+                          data-testid="owner-code"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className={`font-mono text-[14px] font-black tracking-[2px] ${c.usedAt ? "text-dim2 line-through" : "text-yel"}`}>
+                              {showSeatCode(c.code)}
+                            </div>
+                            <div className="text-[10.5px] text-dim2">
+                              {(o.items?.length ?? 1) > 1 ? `${shortName(c.courseId, "seat")}　` : ""}
+                              {c.usedAt ? `${c.usedBy ?? "受講者"} が ${day(c.usedAt)} に使用` : c.expiresAt ? `期限 ${day(c.expiresAt)}` : "未使用"}
+                            </div>
+                          </div>
+                          {!c.usedAt && <CopyBtn text={showSeatCode(c.code)} label="コピー" className="shrink-0" testId="owner-code-copy" />}
+                        </div>
+                      ))}
+                      {!codes.length && <div className="text-[11.5px] text-dim2">受講コードがまだありません。</div>}
+                    </div>
+                    <button
+                      onClick={() => askAddSeat(o)}
+                      disabled={busy === o.id}
+                      className="mt-2 w-full rounded-lg border border-line p-2 text-[11.5px] text-dim"
+                      data-testid="owner-add-seat"
+                    >
+                      {busy === o.id ? "…" : "受講コードを1枚追加で出す（請求は変えない）"}
+                    </button>
+                  </div>
+                </details>
+              );
+            })()}
+
             {o.status === "pending" && (
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <button
